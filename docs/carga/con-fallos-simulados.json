@@ -1,0 +1,104 @@
+{
+  "etiqueta": "con-fallos-simulados",
+  "fecha": "2026-11-28T20:52:17",
+  "cantidad": 200,
+  "concurrencia": 20,
+  "paralelismoConsumidor": "sin cambiar",
+  "falloSimulado": {
+    "correo": 0.05,
+    "sms": 0.3
+  },
+  "aceptadas": 200,
+  "segundosAceptar": 1.38,
+  "p95Respuesta202Ms": 27.8,
+  "segundosHastaTerminar": 15.6,
+  "metricas": {
+    "generadoEl": "2026-11-29T02:52:17.9272758Z",
+    "envios": {
+      "total": 200,
+      "enviadas": 199,
+      "fallidas": 1,
+      "pendientes": 0,
+      "duplicadosEvitados": 0,
+      "tasaExito": 0.995,
+      "porCanal": [
+        {
+          "canal": "CORREO",
+          "enviadas": 100,
+          "fallidas": 0,
+          "intentosFallidos": 3,
+          "tasaExito": 1
+        },
+        {
+          "canal": "SMS",
+          "enviadas": 99,
+          "fallidas": 1,
+          "intentosFallidos": 33,
+          "tasaExito": 0.99
+        }
+      ],
+      "latenciaPorTipo": [
+        {
+          "tipo": "BIENVENIDA",
+          "enviadas": 50,
+          "promedioMs": 2713.2,
+          "p50Ms": 2073.7,
+          "p95Ms": 8053.4,
+          "maxMs": 13207.2
+        },
+        {
+          "tipo": "PAGO_RECIBIDO",
+          "enviadas": 49,
+          "promedioMs": 2692.2,
+          "p50Ms": 2372,
+          "p95Ms": 7281.8,
+          "maxMs": 12690.3
+        },
+        {
+          "tipo": "PEDIDO_ENVIADO",
+          "enviadas": 50,
+          "promedioMs": 2761.3,
+          "p50Ms": 2029.6,
+          "p95Ms": 7887.6,
+          "maxMs": 13967.4
+        },
+        {
+          "tipo": "RESTABLECER_CLAVE",
+          "enviadas": 50,
+          "promedioMs": 3001.6,
+          "p50Ms": 2259.5,
+          "p95Ms": 7857.3,
+          "maxMs": 13263.5
+        }
+      ]
+    },
+    "gateway": {
+      "aceptadas": 1624,
+      "aceptadasPorCanal": {
+        "CORREO": 816,
+        "SMS": 808
+      },
+      "aceptadasPorTipo": {
+        "BIENVENIDA": 405,
+        "PAGO_RECIBIDO": 404,
+        "PEDIDO_ENVIADO": 416,
+        "RESTABLECER_CLAVE": 399
+      },
+      "rechazadasPorCodigo": {
+        "400": 13,
+        "401": 4,
+        "403": 4,
+        "404": 4,
+        "429": 100,
+        "503": 4,
+        "504": 3
+      },
+      "latenciaAceptacionMs": {
+        "promedio": 18.8,
+        "p50": 15.1,
+        "p95": 27.3,
+        "max": 2336
+      }
+    }
+  }
+}

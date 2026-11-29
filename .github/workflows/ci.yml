@@ -1,0 +1,93 @@
+# R6 · Pipeline: compila la solución, corre las pruebas y publica las imágenes Docker en GitHub Packages (ghcr.io).
+#   · En cada push y pull request: compilar-y-probar.
+#   · En push a main (o con «Run workflow»): además construye y publica la imagen de cada servicio.
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # para publicar en ghcr.io con el GITHUB_TOKEN (no hace falta otro secreto)
+
+jobs:
+  compilar-y-probar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Instalar .NET 10 (y 8 para UserService REST)
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            8.0.x
+
+      - name: Restaurar paquetes
+        run: dotnet restore SistemaNotificaciones.slnx
+
+      - name: Compilar
+        run: dotnet build SistemaNotificaciones.slnx -c Release --no-restore
+
+      - name: Probar
+        run: >
+          dotnet test Pruebas/Pruebas.csproj -c Release --no-build
+          --logger "console;verbosity=normal" --logger "trx;LogFileName=resultados.trx"
+          --results-directory resultados
+
+      - name: Guardar el resultado de las pruebas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultados-pruebas
+          path: resultados/
+
+  publicar-imagenes:
+    needs: compilar-y-probar
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - imagen: gateway
+            dockerfile: ApiGateway.BFF/Dockerfile
+          - imagen: plantillas-grpc
+            dockerfile: PlantillasService.gRPC/Dockerfile
+          - imagen: auditoria-grpc
+            dockerfile: AuditoriaService.gRPC/Dockerfile
+          - imagen: envios
+            dockerfile: EnviosService/Dockerfile
+          - imagen: user-grpc
+            dockerfile: UserService.gRPC/Dockerfile
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Nombre del registro en minúsculas
+        run: echo "REGISTRO=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+
+      - name: Preparar Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Iniciar sesión en ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Construir y publicar ${{ matrix.imagen }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: |
+            ${{ env.REGISTRO }}/notificaciones-${{ matrix.imagen }}:latest
+            ${{ env.REGISTRO }}/notificaciones-${{ matrix.imagen }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.imagen }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.imagen }}

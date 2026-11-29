@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/Servicios/">
+    <Project Path="ApiGateway.BFF/ApiGateway.BFF.csproj" />
+    <Project Path="AuditoriaService.gRPC/AuditoriaService.gRPC.csproj" />
+    <Project Path="EnviosService/EnviosService.csproj" />
+    <Project Path="PlantillasService.gRPC/PlantillasService.gRPC.csproj" />
+    <Project Path="UserService.gRPC/UserService.gRPC.csproj" />
+    <Project Path="UserService/UserService.csproj" />
+  </Folder>
+  <Folder Name="/Compartido/">
+    <Project Path="Comun/Comun.csproj" />
+    <Project Path="ECommerce.Contracts/ECommerce.Contracts.csproj" />
+  </Folder>
+  <Project Path="Pruebas/Pruebas.csproj" />
+</Solution>

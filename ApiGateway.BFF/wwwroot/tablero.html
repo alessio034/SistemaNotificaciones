@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tablero de notificaciones</title>
+<style>
+  :root { --fondo:#0f172a; --panel:#1e293b; --borde:#334155; --texto:#e2e8f0; --suave:#94a3b8; --ok:#22c55e; --mal:#ef4444; --aviso:#f59e0b; --azul:#38bdf8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, Segoe UI, sans-serif; background:var(--fondo); color:var(--texto); }
+  header { padding:16px 24px; border-bottom:1px solid var(--borde); display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  h1 { font-size:20px; margin:0; } h2 { font-size:14px; margin:0 0 10px; color:var(--suave); text-transform:uppercase; letter-spacing:.05em; }
+  main { padding:16px 24px; display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); }
+  .panel { background:var(--panel); border:1px solid var(--borde); border-radius:10px; padding:16px; }
+  .ancho { grid-column:1 / -1; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:12px; }
+  .kpi b { display:block; font-size:28px; font-variant-numeric:tabular-nums; } .kpi span { color:var(--suave); }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--borde); } th { color:var(--suave); font-weight:600; }
+  td.n { text-align:right; } th.n { text-align:right; }
+  .barra { height:8px; background:var(--borde); border-radius:4px; overflow:hidden; min-width:80px; }
+  .barra i { display:block; height:100%; background:var(--ok); }
+  .estado { padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600; }
+  .ENVIADA { background:#14532d; color:#bbf7d0; } .DLQ { background:#7f1d1d; color:#fecaca; }
+  .FALLO_INTENTO { background:#78350f; color:#fde68a; } .EN_COLA { background:#0c4a6e; color:#bae6fd; } .DUPLICADA { background:#4c1d95; color:#ddd6fe; }
+  .cerrado { color:var(--ok); } .abierto { color:var(--mal); } .medio { color:var(--aviso); }
+  #error { color:var(--mal); } small { color:var(--suave); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sistema de Notificaciones · tablero</h1>
+  <small>se actualiza cada 2 s · <span id="hora">—</span></small>
+  <small id="error"></small>
+</header>
+<main>
+  <section class="panel ancho">
+    <h2>Envíos (Auditoría)</h2>
+    <div class="kpis">
+      <div class="kpi"><b id="enviadas">0</b><span>enviadas</span></div>
+      <div class="kpi"><b id="fallidas">0</b><span>fallidas (DLQ)</span></div>
+      <div class="kpi"><b id="pendientes">0</b><span>pendientes</span></div>
+      <div class="kpi"><b id="tasa">–</b><span>tasa de éxito</span></div>
+      <div class="kpi"><b id="duplicados">0</b><span>duplicados evitados</span></div>
+      <div class="kpi"><b id="aceptadas">0</b><span>aceptadas por el gateway</span></div>
+      <div class="kpi"><b id="p95gw">–</b><span>P95 aceptación (ms)</span></div>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>Éxito por canal</h2>
+    <table><thead><tr><th>Canal</th><th class="n">Enviadas</th><th class="n">Fallidas</th><th class="n">Intentos fallidos</th><th>Éxito</th></tr></thead><tbody id="canales"></tbody></table>
+  </section>
+  <section class="panel">
+    <h2>Latencia por tipo (aceptada → enviada)</h2>
+    <table><thead><tr><th>Tipo</th><th class="n">N</th><th class="n">Prom.</th><th class="n">P50</th><th class="n">P95</th><th class="n">Máx.</th></tr></thead><tbody id="tipos"></tbody></table>
+  </section>
+  <section class="panel">
+    <h2>Circuitos (gateway)</h2>
+    <table><thead><tr><th>Servicio</th><th>Circuito</th><th class="n">Intentos</th><th class="n">Reintentos</th><th class="n">Aperturas</th></tr></thead><tbody id="circuitos"></tbody></table>
+  </section>
+  <section class="panel ancho">
+    <h2>Últimos eventos</h2>
+    <table><thead><tr><th>Hora</th><th>Estado</th><th>Canal</th><th>Tipo</th><th class="n">Intento</th><th>Detalle</th><th>Id</th></tr></thead><tbody id="eventos"></tbody></table>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const pct = v => (v * 100).toFixed(1) + ' %';
+const fila = celdas => '<tr>' + celdas.join('') + '</tr>';
+const td = (v, n) => `<td${n ? ' class="n"' : ''}>${v}</td>`;
+
+async function json(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`${url} respondió ${r.status}`);
+  return r.json();
+}
+
+async function actualizar() {
+  try {
+    const [m, eventos, circuitos] = await Promise.all([
+      json('/metricas/notificaciones'), json('/metricas/eventos?limite=15'), json('/metricas/resiliencia')]);
+    const e = m.envios;
+    $('enviadas').textContent = e.enviadas; $('fallidas').textContent = e.fallidas; $('pendientes').textContent = e.pendientes;
+    $('tasa').textContent = e.enviadas + e.fallidas ? pct(e.tasaExito) : '–'; $('duplicados').textContent = e.duplicadosEvitados;
+    $('aceptadas').textContent = m.gateway.aceptadas; $('p95gw').textContent = m.gateway.latenciaAceptacionMs.p95 || '–';
+
+    $('canales').innerHTML = e.porCanal.map(c => fila([td(esc(c.canal)), td(c.enviadas, 1), td(c.fallidas, 1), td(c.intentosFallidos, 1),
+      td(`<div class="barra" title="${pct(c.tasaExito)}"><i style="width:${c.tasaExito * 100}%"></i></div>`)])).join('');
+    $('tipos').innerHTML = e.latenciaPorTipo.map(t => fila([td(esc(t.tipo)), td(t.enviadas, 1), td(t.promedioMs, 1), td(t.p50Ms, 1), td(t.p95Ms, 1), td(t.maxMs, 1)])).join('');
+    $('circuitos').innerHTML = circuitos.map(c => fila([td(esc(c.servicio)),
+      td(`<b class="${c.circuito === 'cerrado' ? 'cerrado' : c.circuito === 'abierto' ? 'abierto' : 'medio'}">${esc(c.circuito)}</b>`),
+      td(c.intentos, 1), td(c.reintentos, 1), td(c.aperturas, 1)])).join('');
+    $('eventos').innerHTML = eventos.map(x => fila([td(new Date(x.fecha).toLocaleTimeString()), td(`<span class="estado ${esc(x.estado)}">${esc(x.estado)}</span>`),
+      td(esc(x.canal)), td(esc(x.tipo)), td(x.intento, 1), td(esc(x.detalle)), td(`<small>${esc(x.notificacionId.slice(0, 8))}</small>`)])).join('');
+
+    $('hora').textContent = new Date().toLocaleTimeString(); $('error').textContent = '';
+  } catch (err) {
+    $('error').textContent = 'Sin datos: ' + err.message;
+  }
+}
+actualizar();
+setInterval(actualizar, 2000);
+</script>
+</body>
+</html>

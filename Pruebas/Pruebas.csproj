@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- R6 · Pruebas unitarias que corre el pipeline (dotnet test). No necesitan Docker ni servicios levantados:
+       enlazan la lógica pura de cada servicio (sin gRPC ni base de datos). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Notificaciones.Pruebas</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\PlantillasService.gRPC\Plantillas\MotorPlantillas.cs" Link="Enlazados\MotorPlantillas.cs" />
+    <Compile Include="..\AuditoriaService.gRPC\Dominio\CalculadoraMetricas.cs" Link="Enlazados\CalculadoraMetricas.cs" />
+    <Compile Include="..\AuditoriaService.gRPC\Dominio\Transiciones.cs" Link="Enlazados\Transiciones.cs" />
+    <Compile Include="..\EnviosService\Envios\ControlDuplicados.cs" Link="Enlazados\ControlDuplicados.cs" />
+    <Compile Include="..\ApiGateway.BFF\Modelos\Dtos.cs" Link="Enlazados\Dtos.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Comun\Comun.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

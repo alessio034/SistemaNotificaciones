@@ -1,0 +1,58 @@
+// PlantillasService.gRPC · contrato del servicio de Plantillas (puerto 7005)
+//
+// Guarda el texto de cada tipo de notificación, por canal, con variables entre llaves:
+//   «Hola {nombre}, su pedido {pedido} salió hoy.»
+// El gateway lo llama ANTES de encolar: así el mensaje que viaja por SQS ya lleva el texto final
+// y el consumidor solo tiene que enviarlo.
+syntax = "proto3";
+
+option csharp_namespace = "Notificaciones.Plantillas";
+
+package plantillas.v1;
+
+service PlantillasService {
+  // Unary · Arma el texto de una notificación: busca la plantilla del tipo y el canal,
+  // y reemplaza cada {variable} con su valor.
+  //   INVALID_ARGUMENT  tipo o canal vacíos, o falta una variable que la plantilla usa.
+  //   NOT_FOUND         no hay plantilla para ese tipo y canal.
+  rpc RenderizarPlantilla (RenderizarPlantillaRequest) returns (RenderizarPlantillaReply);
+
+  // Server streaming · Envía una plantilla por mensaje (todas, o solo las de un canal).
+  // El gateway las junta en GET /api/v1/plantillas para que el cliente sepa qué tipos existen.
+  rpc ListarPlantillas (ListarPlantillasRequest) returns (stream PlantillaReply);
+
+  // Unary · Una plantilla por tipo y canal, con su texto sin reemplazar.
+  //   NOT_FOUND  no existe.
+  rpc ObtenerPlantilla (ObtenerPlantillaRequest) returns (PlantillaReply);
+}
+
+message RenderizarPlantillaRequest {
+  string tipo = 1;                    // PEDIDO_ENVIADO, BIENVENIDA, RESTABLECER_CLAVE, PAGO_RECIBIDO…
+  string canal = 2;                   // CORREO o SMS
+  map<string, string> variables = 3;  // nombre → valor, p. ej. {"nombre": "Ana", "pedido": "1001"}
+}
+
+message RenderizarPlantillaReply {
+  string asunto = 1;                  // solo lo usa el correo; en SMS va vacío
+  string cuerpo = 2;                  // texto final, sin llaves
+  string version = 3;                 // versión de la plantilla usada (queda en la auditoría)
+}
+
+message ListarPlantillasRequest {
+  string canal = 1;                   // opcional: vacío = todos los canales
+}
+
+message ObtenerPlantillaRequest {
+  string tipo = 1;
+  string canal = 2;
+}
+
+message PlantillaReply {
+  string tipo = 1;
+  string canal = 2;
+  string asunto = 3;                  // con las {variables} sin reemplazar
+  string cuerpo = 4;
+  repeated string variables = 5;      // variables que exige, p. ej. ["nombre", "pedido"]
+  string version = 6;
+  string descripcion = 7;             // para qué sirve, en una línea
+}

@@ -1,0 +1,127 @@
+// AuditoriaService.gRPC · contrato del servicio de Auditoría (puerto 7006)
+//
+// Deja constancia de todo lo que le pasa a cada notificación: cuándo se aceptó, cada intento de envío,
+// si se envió o si terminó en la DLQ. Es la fuente de verdad para tres cosas:
+//   · el estado que consulta el cliente (GET /api/v1/notificaciones/{id}),
+//   · la idempotencia: antes de enviar, el consumidor pregunta si esa notificación ya se envió,
+//   · las métricas de R7 (enviadas, fallidas, latencia por tipo y éxito por canal).
+// Se guarda en SQL Server (base AuditoriaDB).
+syntax = "proto3";
+
+option csharp_namespace = "Notificaciones.Auditoria";
+
+package auditoria.v1;
+
+service AuditoriaService {
+  // Unary · Registra un evento de una notificación. Es idempotente: registrar dos veces el mismo
+  // evento (mismo id, estado e intento) no lo duplica y responde ya_registrado = true.
+  //   INVALID_ARGUMENT  falta el id o el estado.
+  rpc RegistrarEvento (RegistrarEventoRequest) returns (RegistrarEventoReply);
+
+  // Unary · El estado actual de una notificación y su historial de eventos.
+  //   NOT_FOUND  no hay ningún evento con ese id.
+  rpc ConsultarNotificacion (ConsultarNotificacionRequest) returns (NotificacionReply);
+
+  // Unary · Métricas de R7 calculadas sobre lo auditado: enviadas, fallidas, tasa de éxito
+  // por canal y latencia (promedio, P50 y P95) por tipo.
+  rpc ObtenerMetricas (ObtenerMetricasRequest) returns (MetricasReply);
+
+  // Server streaming · Los últimos eventos registrados, del más nuevo al más viejo (para el tablero).
+  rpc ListarEventos (ListarEventosRequest) returns (stream EventoReply);
+}
+
+// Estados por los que pasa una notificación:
+//   EN_COLA        el gateway la aceptó y la publicó en la cola de envíos
+//   FALLO_INTENTO  un intento de envío falló; el mensaje vuelve a la cola
+//   ENVIADA        el canal la entregó (estado final)
+//   DLQ            falló maxReceiveCount veces y terminó en la cola de mensajes muertos (estado final)
+//   DUPLICADA      llegó otra vez un mensaje ya enviado; no se volvió a enviar
+enum EstadoNotificacion {
+  ESTADO_DESCONOCIDO = 0;
+  EN_COLA = 1;
+  FALLO_INTENTO = 2;
+  ENVIADA = 3;
+  DLQ = 4;
+  DUPLICADA = 5;
+}
+
+message RegistrarEventoRequest {
+  string notificacion_id = 1;         // también es el id del evento en la cola (clave de idempotencia)
+  EstadoNotificacion estado = 2;
+  int32 usuario_id = 3;
+  string canal = 4;                   // CORREO o SMS
+  string tipo = 5;                    // tipo de plantilla
+  string destino = 6;                 // correo o teléfono al que se envió
+  int32 intento = 7;                  // número de recepción del mensaje (ApproximateReceiveCount)
+  string creada_el = 8;               // ISO 8601 UTC: cuándo la aceptó el gateway (para la latencia)
+  string detalle = 9;                 // motivo del fallo, versión de plantilla, etc.
+}
+
+message RegistrarEventoReply {
+  bool ya_registrado = 1;             // true si ese evento ya existía (no se duplicó)
+  EstadoNotificacion estado_actual = 2;
+}
+
+message ConsultarNotificacionRequest {
+  string notificacion_id = 1;
+}
+
+message NotificacionReply {
+  string notificacion_id = 1;
+  EstadoNotificacion estado = 2;
+  int32 usuario_id = 3;
+  string canal = 4;
+  string tipo = 5;
+  string destino = 6;
+  int32 intentos = 7;                 // intentos de envío que hubo
+  string creada_el = 8;
+  string enviada_el = 9;              // vacío si todavía no se envió
+  double latencia_ms = 10;            // de creada_el a enviada_el; 0 si no se envió
+  repeated EventoReply historial = 11;
+}
+
+message EventoReply {
+  string notificacion_id = 1;
+  EstadoNotificacion estado = 2;
+  string canal = 3;
+  string tipo = 4;
+  int32 intento = 5;
+  string detalle = 6;
+  string fecha = 7;                   // ISO 8601 UTC
+}
+
+message ObtenerMetricasRequest {
+  string desde = 1;                   // opcional, ISO 8601 UTC: solo notificaciones creadas desde esa fecha
+}
+
+message MetricasReply {
+  int64 total = 1;                    // notificaciones conocidas
+  int64 enviadas = 2;
+  int64 fallidas = 3;                 // terminaron en la DLQ
+  int64 pendientes = 4;               // en cola o reintentando
+  int64 duplicados_evitados = 5;
+  double tasa_exito = 6;              // enviadas / (enviadas + fallidas), de 0 a 1
+  repeated MetricaCanal por_canal = 7;
+  repeated MetricaTipo por_tipo = 8;
+}
+
+message MetricaCanal {
+  string canal = 1;
+  int64 enviadas = 2;
+  int64 fallidas = 3;
+  int64 intentos_fallidos = 4;        // cada FALLO_INTENTO, aunque después se haya enviado
+  double tasa_exito = 5;
+}
+
+message MetricaTipo {
+  string tipo = 1;
+  int64 enviadas = 2;
+  double latencia_promedio_ms = 3;
+  double latencia_p50_ms = 4;
+  double latencia_p95_ms = 5;
+  double latencia_max_ms = 6;
+}
+
+message ListarEventosRequest {
+  int32 limite = 1;                   // por defecto 50, máximo 500
+}

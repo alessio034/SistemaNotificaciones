@@ -1,0 +1,168 @@
+# Sistema de Notificaciones Inteligente · Microservicios Resilientes con .NET Core y AWS (Nivel 2) · CPIC
+#
+#   docker compose up -d --build     → levanta todo (siempre con --build: así Docker usa el código actual)
+#   docker compose ps                → estado de cada servicio (8 en total)
+#   docker compose logs -f envios    → lo que hace el consumidor
+#   docker compose down              → apaga (los datos de SQL Server se conservan)
+#   docker compose down -v           → apaga y borra los datos
+#
+# Afuera (su máquina)                  Adentro (red de Docker)
+#   Gateway REST + Swagger + tablero  localhost:5000   gateway:5000         ← lo único que usa un cliente
+#   EnviosService (apoyo/simulación)  localhost:5003   envios:5003
+#   Usuarios gRPC                     localhost:7002   user-grpc:7002
+#   Plantillas gRPC                   localhost:7005   plantillas-grpc:7005
+#   Auditoría gRPC                    localhost:7006   auditoria-grpc:7006
+#   Usuarios REST (Nivel 1)           localhost:5002   user-service:8080    crea UserDB con 2 usuarios
+#   LocalStack (SQS)                  localhost:4566   localstack:4566
+#   SQL Server                        localhost,1434   sqlserver,1433       sa / Password123!
+name: notificaciones
+
+services:
+
+  localstack:
+    image: localstack/localstack:4.14.0
+    container_name: sn-localstack
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=sqs
+      - AWS_DEFAULT_REGION=us-east-1
+    volumes:
+      - ./init/crear-recursos.sh:/etc/localstack/init/ready.d/crear-recursos.sh:ro
+      - ./scripts:/scripts:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:4566/_localstack/init/ready | grep -q '\"completed\": true'"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2019-latest
+    container_name: sn-sqlserver
+    environment:
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=Password123!
+      - MSSQL_PID=Developer
+    ports:
+      - "1434:1433"
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'Password123!' -C -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  # Usuarios REST del Nivel 1, sin cambios: al arrancar crea UserDB con admin (1) y user (2).
+  user-service:
+    build:
+      context: ..
+      dockerfile: UserService/Dockerfile
+    image: notificaciones/user-service:latest
+    container_name: sn-user-rest
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__SqlServer=Server=sqlserver,1433;Database=UserDB;User Id=sa;Password=Password123!;TrustServerCertificate=True;Encrypt=False
+      - Seq__Url=
+    ports:
+      - "5002:8080"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # R2 · Usuarios gRPC (el del curso): ¿existe y está activo el destinatario?
+  user-grpc:
+    build:
+      context: ..
+      dockerfile: UserService.gRPC/Dockerfile
+    image: notificaciones/user-grpc:latest
+    container_name: sn-user-grpc
+    environment:
+      - ConnectionStrings__SqlServer=Server=sqlserver,1433;Database=UserDB;User Id=sa;Password=Password123!;TrustServerCertificate=True;Encrypt=False
+    ports:
+      - "7002:7002"
+    depends_on:
+      user-service:
+        condition: service_healthy
+
+  # R2 · Plantillas gRPC (nuevo): el texto de cada tipo de notificación.
+  plantillas-grpc:
+    build:
+      context: ..
+      dockerfile: PlantillasService.gRPC/Dockerfile
+    image: notificaciones/plantillas-grpc:latest
+    container_name: sn-plantillas-grpc
+    ports:
+      - "7005:7005"
+
+  # R2 · Auditoría gRPC (nuevo): registra cada envío y calcula las métricas (base AuditoriaDB).
+  auditoria-grpc:
+    build:
+      context: ..
+      dockerfile: AuditoriaService.gRPC/Dockerfile
+    image: notificaciones/auditoria-grpc:latest
+    container_name: sn-auditoria-grpc
+    environment:
+      - ConnectionStrings__SqlServer=Server=sqlserver,1433;Database=AuditoriaDB;User Id=sa;Password=Password123!;TrustServerCertificate=True;Encrypt=False
+    ports:
+      - "7006:7006"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+
+  # R3 + R4 · El consumidor de la cola de envíos.
+  envios:
+    build:
+      context: ..
+      dockerfile: EnviosService/Dockerfile
+    image: notificaciones/envios:latest
+    container_name: sn-envios
+    environment:
+      - AWS__ServiceURL=http://localstack:4566
+      - GrpcServicios__Auditoria=http://auditoria-grpc:7006
+      - Envios__Paralelismo=${ENVIOS_PARALELISMO:-10}     # 1 = de uno en uno (ver docs/REPORTE_METRICAS.md)
+    ports:
+      - "5003:5003"
+    depends_on:
+      localstack:
+        condition: service_healthy
+      auditoria-grpc:
+        condition: service_started
+
+  # R1 · El gateway: REST afuera, gRPC + SQS adentro.
+  gateway:
+    build:
+      context: ..
+      dockerfile: ApiGateway.BFF/Dockerfile
+    image: notificaciones/gateway:latest
+    container_name: sn-gateway
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - GrpcServicios__Usuarios=http://user-grpc:7002
+      - GrpcServicios__Plantillas=http://plantillas-grpc:7005
+      - GrpcServicios__Auditoria=http://auditoria-grpc:7006
+      - AWS__ServiceURL=http://localstack:4566
+      # La clave del JWT viene de la variable JWT_CLAVE (archivo .env o secreto del pipeline).
+      # Sin ella se usa la de appsettings.json, que es solo para desarrollo local.
+      - Jwt__Clave=${JWT_CLAVE:-clave-solo-para-desarrollo-local-cambiar-con-Jwt__Clave-2026}
+    ports:
+      - "5000:5000"
+    depends_on:
+      localstack:
+        condition: service_healthy
+      user-grpc:
+        condition: service_started
+      plantillas-grpc:
+        condition: service_started
+      auditoria-grpc:
+        condition: service_started
+
+volumes:
+  sqlserver-data:
