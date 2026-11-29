@@ -1,0 +1,149 @@
+# Asincrónico 4 · Pipeline del servicio de Plantillas (un pipeline por servicio, como el de la Clase 5).
+#
+#   compilar-y-probar → imagen (GHCR) → smoke-test de la imagen publicada
+#                                                      └─ si algo falla → alerta (abre un issue)
+#
+# Corre en cada push a main que toque Plantillas, su contrato, las pruebas o este archivo, y con «Run workflow».
+# La imagen queda en ghcr.io/<usuario>/plantillas-grpc con dos etiquetas: el commit (7 caracteres) y latest.
+# No necesita secretos propios: GitHub entrega GITHUB_TOKEN a cada ejecución, con los permisos que pide cada job.
+name: plantillas
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "PlantillasService.gRPC/**"
+      - "Protos/plantillas.proto"
+      - "Pruebas/**"
+      - ".github/workflows/plantillas.yml"
+  workflow_dispatch:
+    inputs:
+      simular_falla:
+        description: "Simular que la imagen no responde bien (para ver la alerta)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read            # por defecto, cada job solo puede leer el código
+
+jobs:
+
+  compilar-y-probar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v5
+
+      - name: Instalar .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Probar Plantillas
+        # Solo las pruebas de este servicio: las demás las corre ci.yml.
+        run: dotnet test Pruebas/Pruebas.csproj -c Release --filter "FullyQualifiedName~PlantillasPruebas" --logger "console;verbosity=normal"
+
+  imagen:
+    needs: compilar-y-probar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write       # publicar en GitHub Container Registry
+    outputs:
+      imagen: ${{ steps.nombre.outputs.imagen }}
+      version: ${{ steps.nombre.outputs.version }}
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v5
+
+      - name: Nombre y versión de la imagen
+        id: nombre
+        # GHCR exige minúsculas; la versión son los 7 primeros caracteres del commit.
+        run: |
+          DUENO=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "imagen=ghcr.io/$DUENO/plantillas-grpc" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "Imagen: ghcr.io/$DUENO/plantillas-grpc:${GITHUB_SHA::7}"
+
+      - name: Iniciar sesión en GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # El Dockerfile se construye desde la raíz del repositorio: usa el contrato de Protos/.
+      - name: Construir y publicar la imagen
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: PlantillasService.gRPC/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.nombre.outputs.imagen }}:${{ steps.nombre.outputs.version }}
+            ${{ steps.nombre.outputs.imagen }}:latest
+
+  smoke-test:
+    needs: imagen
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read        # descargar la imagen recién publicada
+    steps:
+      - name: Iniciar sesión en GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Smoke test de la imagen PUBLICADA: ¿arranca, responde la salud de gRPC y entrega su catálogo?
+      # Plantillas solo habla gRPC (HTTP/2), así que se le pregunta con grpcurl (en su propia imagen).
+      - name: Smoke test
+        env:
+          IMAGEN: ${{ needs.imagen.outputs.imagen }}:${{ needs.imagen.outputs.version }}
+          # Con «simular_falla» se le pregunta a un puerto donde no hay nada: el smoke test falla y salta la alerta.
+          PUERTO: ${{ inputs.simular_falla && '7999' || '7005' }}
+        run: |
+          docker run -d --name plantillas -p 7005:7005 "$IMAGEN"
+          grpcurl() { docker run --rm --network host fullstorydev/grpcurl:v1.9.3 -plaintext "$@"; }
+
+          for i in $(seq 1 20); do
+            if grpcurl localhost:$PUERTO grpc.health.v1.Health/Check 2>/dev/null | grep -q SERVING; then sano=1; break; fi
+            sleep 1
+          done
+          if [ -z "${sano:-}" ]; then
+            echo "::error title=Smoke test::grpc.health.v1.Health/Check no respondió SERVING en 20 s (puerto $PUERTO)"
+            docker logs plantillas; exit 1
+          fi
+
+          plantillas=$(grpcurl localhost:$PUERTO plantillas.v1.PlantillasService/ListarPlantillas | grep -c '"tipo"')
+          if [ "$plantillas" -ne 8 ]; then
+            echo "::error title=Smoke test::ListarPlantillas devolvió $plantillas plantillas; se esperaban 8"
+            docker logs plantillas; exit 1
+          fi
+          echo "Smoke test OK: $IMAGEN responde SERVING y entrega sus $plantillas plantillas"
+
+  alerta:
+    needs: [compilar-y-probar, imagen, smoke-test]
+    if: failure()           # solo corre si alguno de los jobs anteriores falló
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write         # abrir un issue en este repositorio
+    steps:
+      - name: Abrir un issue de alerta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.imagen.outputs.version || github.sha }}
+          EJECUCION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue create --repo "${{ github.repository }}" \
+            --title "ALERTA: falló el pipeline de Plantillas (${VERSION::7})" \
+            --body "Falló el pipeline **plantillas** en la versión ${VERSION::7} (rama ${{ github.ref_name }}, disparado por ${{ github.event_name }}).
+
+          Resultado de cada job:
+          - compilar-y-probar: ${{ needs.compilar-y-probar.result }}
+          - imagen: ${{ needs.imagen.result }}
+          - smoke-test: ${{ needs.smoke-test.result }}
+
+          Ejecución: $EJECUCION"
