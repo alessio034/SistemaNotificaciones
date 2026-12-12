@@ -127,7 +127,7 @@ public class AuditoriaGrpcService(AuditoriaDbContext db, ILogger<AuditoriaGrpcSe
         reply.PorTipo.AddRange(m.PorTipo.Select(t => new MetricaTipo
         {
             Tipo = t.Tipo, Enviadas = t.Enviadas, LatenciaPromedioMs = t.PromedioMs,
-            LatenciaP50Ms = t.P50Ms, LatenciaP95Ms = t.P95Ms, LatenciaMaxMs = t.MaxMs,
+            LatenciaP50Ms = t.P50Ms, LatenciaP95Ms = t.P95Ms, LatenciaP99Ms = t.P99Ms, LatenciaMaxMs = t.MaxMs,
         }));
         return reply;
     }

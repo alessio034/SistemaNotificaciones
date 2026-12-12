@@ -1,0 +1,12 @@
+traceId cc1bb3addf25b75ed55725ddf10927d6 · 18 spans · servicios: auditoria, envios, gateway, plantillas
+     0.0 ms      11.8 ms  [gateway] POST api/v1/notificaciones
+     0.4 ms       1.2 ms    [gateway] Grpc.Net.Client.GrpcOut
+     0.4 ms       1.0 ms      [gateway] → /plantillas.v1.PlantillasService/RenderizarPlantilla
+     1.0 ms       0.2 ms        [plantillas] POST /plantillas.v1.PlantillasService/RenderizarPlantilla
+     1.6 ms       6.6 ms    [gateway] Grpc.Net.Client.GrpcOut
+     1.6 ms       6.4 ms      [gateway] → /auditoria.v1.AuditoriaService/RegistrarEvento
+     2.1 ms       5.6 ms        [auditoria] POST /auditoria.v1.AuditoriaService/RegistrarEvento
+     1.7 ms       9.9 ms    [gateway] publicar notificaciones-envios
+     1.9 ms       9.4 ms      [gateway] → localstack
+    14.4 ms      66.2 ms      [envios] procesar notificación
+    14.4 ms       7.4 ms        [envios] Grpc.Net.Client.GrpcOut

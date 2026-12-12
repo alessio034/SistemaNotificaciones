@@ -34,7 +34,7 @@ public class MetricasNotificaciones
             aceptadasPorCanal = _aceptadasCanal.OrderBy(k => k.Key).ToDictionary(),
             aceptadasPorTipo = _aceptadasTipo.OrderBy(k => k.Key).ToDictionary(),
             rechazadasPorCodigo = _rechazadas.OrderBy(k => k.Key).ToDictionary(k => k.Key.ToString(), k => k.Value),
-            latenciaAceptacionMs = new { promedio = lat.Length == 0 ? 0 : Math.Round(lat.Average(), 1), p50 = P(50), p95 = P(95), max = P(100) },
+            latenciaAceptacionMs = new { promedio = lat.Length == 0 ? 0 : Math.Round(lat.Average(), 1), p50 = P(50), p95 = P(95), p99 = P(99), max = P(100) },
         };
     }
 }

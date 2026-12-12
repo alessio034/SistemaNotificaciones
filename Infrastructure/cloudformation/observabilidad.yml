@@ -1,0 +1,102 @@
+# Sistema de Notificaciones · Tarea 3 · Observabilidad como código (CloudFormation).
+# Crea: el tema SNS de alarmas (con una cola que guarda cada aviso), las dos alarmas PREDICTIVAS (una por SLO)
+# y el dashboard de CloudWatch con las cinco métricas del Checkpoint 2.
+# En LocalStack la despliega Infrastructure/init/crear-recursos.sh al arrancar.
+# En AWS real se despliega igual:
+#   aws cloudformation deploy --template-file observabilidad.yml --stack-name notificaciones-observabilidad --parameter-overrides Periodo=60
+AWSTemplateFormatVersion: "2010-09-09"
+Description: SLO, alarmas predictivas y dashboard del Sistema de Notificaciones (Tarea 3)
+
+Parameters:
+  Periodo:
+    Type: Number
+    Default: 10            # segundos; en AWS real, 60 (las alarmas de alta resolución, 10 s, cuestan el triple)
+  UmbralConsumo:
+    Type: Number
+    Default: 14.4          # 14,4 veces el ritmo permitido = el presupuesto de 30 días se acaba en ~2 días
+
+Resources:
+
+  TemaAlarmas:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: notificaciones-alarmas
+
+  # Buzón de avisos: en LocalStack no hay correo, así que cada aviso de alarma queda guardado en esta cola.
+  BuzonAlarmas:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: notificaciones-alarmas-buzon
+
+  SuscripcionBuzon:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref TemaAlarmas
+      Protocol: sqs
+      Endpoint: !GetAtt BuzonAlarmas.Arn
+
+  # SLO 1 · «El 99 % de los intentos de envío de cada canal sale al primer intento.»
+  # Mira la VELOCIDAD con que se gasta el presupuesto de error (1 %), sobre el último minuto, del canal que peor va.
+  # Con 30 % de fallas en el SMS el consumo llega a ~30: la alarma salta mucho antes de que se acumulen
+  # notificaciones en la DLQ (para llegar a la DLQ, una notificación tiene que fallar 3 veces seguidas).
+  AlarmaPredictivaEnvio:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: Predictiva-SLO-Envio
+      AlarmDescription: "Predictiva · SLO 99 % de intentos de envío exitosos por canal: el presupuesto de error se gasta 14,4 veces más rápido de lo permitido."
+      Namespace: SistemaNotificaciones
+      MetricName: ConsumoPresupuestoEnvio
+      Dimensions:
+        - Name: Servicio
+          Value: envios
+      Statistic: Maximum
+      Period: !Ref Periodo
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: !Ref UmbralConsumo
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref TemaAlarmas]
+      OKActions: [!Ref TemaAlarmas]
+
+  # SLO 2 · «El 95 % de las notificaciones se envía en menos de 5 s desde que el gateway la aceptó.»
+  # Consumo = (lentas / enviadas en el último minuto) / 5 %. Salta si más del 72 % sale lenta durante 2 periodos:
+  # un proveedor lento o reintentos en cadena, antes de que el P95 del mes se rompa.
+  AlarmaPredictivaLatencia:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: Predictiva-SLO-Latencia
+      AlarmDescription: "Predictiva · SLO 95 % de notificaciones enviadas en menos de 5 s: el presupuesto de error se gasta 14,4 veces más rápido de lo permitido."
+      Namespace: SistemaNotificaciones
+      MetricName: ConsumoPresupuestoLatencia
+      Dimensions:
+        - Name: Servicio
+          Value: envios
+      Statistic: Maximum
+      Period: !Ref Periodo
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: !Ref UmbralConsumo
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref TemaAlarmas]
+      OKActions: [!Ref TemaAlarmas]
+
+  # Las cinco métricas del Checkpoint 2 (y el consumo de los dos SLO) en un dashboard de CloudWatch.
+  Tablero:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: SistemaNotificaciones
+      DashboardBody: !Sub |
+        {"widgets":[
+          {"type":"metric","x":0,"y":0,"width":8,"height":6,"properties":{"title":"1 · Notificaciones enviadas","region":"${AWS::Region}","stat":"Sum","period":${Periodo},"metrics":[["SistemaNotificaciones","NotificacionesEnviadas","Servicio","envios"]]}},
+          {"type":"metric","x":8,"y":0,"width":8,"height":6,"properties":{"title":"2 · Notificaciones fallidas (DLQ)","region":"${AWS::Region}","stat":"Sum","period":${Periodo},"metrics":[["SistemaNotificaciones","NotificacionesFallidas","Servicio","envios"]]}},
+          {"type":"metric","x":16,"y":0,"width":8,"height":6,"properties":{"title":"3 · Latencia de envío P50, P95 y P99 (ms)","region":"${AWS::Region}","stat":"Maximum","period":${Periodo},"metrics":[["SistemaNotificaciones","LatenciaEnvioP50","Servicio","envios"],["SistemaNotificaciones","LatenciaEnvioP95","Servicio","envios"],["SistemaNotificaciones","LatenciaEnvioP99","Servicio","envios"]]}},
+          {"type":"metric","x":0,"y":6,"width":8,"height":6,"properties":{"title":"4 · Tasa de éxito por canal (%)","region":"${AWS::Region}","stat":"Minimum","period":${Periodo},"metrics":[["SistemaNotificaciones","TasaExitoCorreo","Servicio","envios"],["SistemaNotificaciones","TasaExitoSms","Servicio","envios"]]}},
+          {"type":"metric","x":8,"y":6,"width":8,"height":6,"properties":{"title":"5 · Intentos fallidos por canal","region":"${AWS::Region}","stat":"Sum","period":${Periodo},"metrics":[["SistemaNotificaciones","IntentosFallidosCorreo","Servicio","envios"],["SistemaNotificaciones","IntentosFallidosSms","Servicio","envios"]]}},
+          {"type":"metric","x":16,"y":6,"width":8,"height":6,"properties":{"title":"Consumo del presupuesto de error (SLO 1 y 2)","region":"${AWS::Region}","stat":"Maximum","period":${Periodo},"metrics":[["SistemaNotificaciones","ConsumoPresupuestoEnvio","Servicio","envios"],["SistemaNotificaciones","ConsumoPresupuestoLatencia","Servicio","envios"]],"annotations":{"horizontal":[{"label":"Alarma predictiva","value":${UmbralConsumo}}]}}}
+        ]}
+
+Outputs:
+  TemaAlarmasArn:
+    Value: !Ref TemaAlarmas

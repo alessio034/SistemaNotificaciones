@@ -23,7 +23,7 @@ service AuditoriaService {
   rpc ConsultarNotificacion (ConsultarNotificacionRequest) returns (NotificacionReply);
 
   // Unary · Métricas de R7 calculadas sobre lo auditado: enviadas, fallidas, tasa de éxito
-  // por canal y latencia (promedio, P50 y P95) por tipo.
+  // por canal y latencia (promedio, P50, P95 y P99) por tipo.
   rpc ObtenerMetricas (ObtenerMetricasRequest) returns (MetricasReply);
 
   // Server streaming · Los últimos eventos registrados, del más nuevo al más viejo (para el tablero).
@@ -120,6 +120,7 @@ message MetricaTipo {
   double latencia_p50_ms = 4;
   double latencia_p95_ms = 5;
   double latencia_max_ms = 6;
+  double latencia_p99_ms = 7;         // Tarea 3: lo que sufre 1 de cada 100
 }
 
 message ListarEventosRequest {

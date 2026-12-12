@@ -1,6 +1,7 @@
 // PlantillasService.gRPC · puerto 7005 (HTTP/2) · sin base de datos: el catálogo está en MotorPlantillas.
 //   El gateway le pide el texto de cada notificación antes de encolarla (Protos/plantillas.proto).
 using PlantillasService.gRPC.Plantillas;
+using Notificaciones.Comun.Observabilidad;
 using PlantillasService.gRPC.Services;
 using Serilog;
 
@@ -14,6 +15,9 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSerilog();
 
 builder.Services.AddSingleton(new MotorPlantillas());
+// Tarea 3: cada llamada gRPC que recibe este servicio es un span en Jaeger.
+builder.Services.AgregarTelemetria(builder.Configuration, "plantillas");
+
 builder.Services.AddGrpc(o => o.EnableDetailedErrors = true);
 builder.Services.AddGrpcReflection();
 builder.Services.AddGrpcHealthChecks(o => o.UseHealthChecksCache = false)

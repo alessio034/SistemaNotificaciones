@@ -29,7 +29,7 @@ public class SimuladorCanales(ILogger<SimuladorCanales> log)
     {
         var canal = Canal(s.Canal) ?? throw new CanalNoDisponibleException($"canal desconocido «{s.Canal}»");
 
-        await Task.Delay(Random.Shared.Next(canal.LatenciaMinMs, canal.LatenciaMaxMs + 1), ct);
+        await Task.Delay(Random.Shared.Next(canal.LatenciaMinMs, canal.LatenciaMaxMs + 1) + canal.LatenciaExtraMs, ct);
 
         if (canal.Caido)
             throw new CanalNoDisponibleException($"el proveedor de {s.Canal} no responde (simulación «caído»)");
@@ -50,6 +50,8 @@ public class ConfigCanal
     public double TasaFallo { get; set; }
     public int LatenciaMinMs { get; set; }
     public int LatenciaMaxMs { get; set; }
+    /// <summary>Tarea 3 · simulación de un proveedor lento: se suma a cada envío (para forzar la alarma de latencia).</summary>
+    public int LatenciaExtraMs { get; set; }
 }
 
 public record EnvioRealizado(string NotificacionId, string Canal, string Tipo, string Destino, string Asunto, string Cuerpo, int Intento, DateTime EnviadoEl);

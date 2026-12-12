@@ -19,3 +19,8 @@ awslocal sqs create-queue --queue-name notificaciones-envios --region $R \
   --attributes '{"VisibilityTimeout":"5","RedrivePolicy":"{\"deadLetterTargetArn\":\"arn:aws:sqs:us-east-1:000000000000:notificaciones-envios-dlq\",\"maxReceiveCount\":\"3\"}"}' > /dev/null
 
 echo "Notificaciones listo: cola notificaciones-envios con DLQ notificaciones-envios-dlq (maxReceiveCount 3)"
+
+# Tarea 3 · observabilidad como código: tema de alarmas, las dos alarmas predictivas (una por SLO) y el dashboard.
+awslocal cloudformation deploy --region $R --stack-name notificaciones-observabilidad \
+  --template-file /cloudformation/observabilidad.yml > /dev/null
+echo "Observabilidad lista: alarmas Predictiva-SLO-Envio y Predictiva-SLO-Latencia; dashboard SistemaNotificaciones"

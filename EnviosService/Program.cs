@@ -7,14 +7,17 @@
 //     GET  /simulacion                                   → cómo está configurado cada canal
 //     POST /simulacion/canal?canal=SMS&caido=true        → el canal falla siempre (reintentos → DLQ)
 //     POST /simulacion/canal?canal=CORREO&tasaFallo=0.2  → falla el 20 % de los envíos
+//     POST /simulacion/canal?canal=SMS&latenciaMs=6000   → el canal tarda 6 s por envío (0 = normal)
 //     POST /dlq/reprocesar                               → devuelve los mensajes de la DLQ a la cola
 //     GET  /metricas/resiliencia                         → reintentos y circuito de la llamada a Auditoría
 using Amazon.Runtime;
 using Amazon.SQS;
 using EnviosService.Envios;
 using EnviosService.Mensajeria;
+using EnviosService.Observabilidad;
 using Notificaciones.Auditoria;
 using Notificaciones.Comun.Mensajeria;
+using Notificaciones.Comun.Observabilidad;
 using Notificaciones.Comun.Resiliencia;
 using Serilog;
 
@@ -41,12 +44,18 @@ builder.Services.AddGrpcClient<AuditoriaService.AuditoriaServiceClient>(o =>
         o.Address = new Uri(config["GrpcServicios:Auditoria"]!))
     .ConResiliencia("auditoria");
 
+// Tarea 3 · trazas a Jaeger y métricas (las 5 del Checkpoint 2 y los 2 SLO) a CloudWatch.
+builder.Services.AgregarTelemetria(config, "envios");
+builder.Services.AgregarMetricasCloudWatch(config);
+builder.Services.AddSingleton<MetricasEnvios>();
+
 builder.Services.AddSingleton<SimuladorCanales>();
 builder.Services.AddSingleton<ControlDuplicados>();
 builder.Services.AddSingleton<ReprocesadorDlq>();
 builder.Services.AddHostedService<ConsumidorEnvios>();
 
 var app = builder.Build();
+app.Services.GetRequiredService<MetricasEnvios>();   // declara los contadores y las métricas derivadas desde el arranque
 
 app.MapGet("/health", () => Results.Ok(new { estado = "ok", servicio = "EnviosService" }));
 
@@ -56,7 +65,7 @@ app.MapGet("/colas", async (ReprocesadorDlq dlq, CancellationToken ct) => Result
 
 app.MapGet("/simulacion", (SimuladorCanales c) => Results.Ok(c.Configuracion));
 
-app.MapPost("/simulacion/canal", (string canal, bool? caido, double? tasaFallo, SimuladorCanales c, ILogger<Program> log) =>
+app.MapPost("/simulacion/canal", (string canal, bool? caido, double? tasaFallo, int? latenciaMs, SimuladorCanales c, ILogger<Program> log) =>
 {
     var nombre = Canales.Normalizar(canal);
     var cfg = nombre is null ? null : c.Canal(nombre);
@@ -67,8 +76,10 @@ app.MapPost("/simulacion/canal", (string canal, bool? caido, double? tasaFallo, 
 
     if (caido is not null) cfg.Caido = caido.Value;
     if (tasaFallo is not null) cfg.TasaFallo = tasaFallo.Value;
-    log.LogWarning("Simulación: {Canal} {Estado}, {Tasa:P0} de fallos", nombre, cfg.Caido ? "CAÍDO" : "funcionando", cfg.TasaFallo);
-    return Results.Ok(new { canal = nombre, cfg.Caido, cfg.TasaFallo });
+    if (latenciaMs is not null) cfg.LatenciaExtraMs = Math.Clamp(latenciaMs.Value, 0, 60000);
+    log.LogWarning("Simulación: {Canal} {Estado}, {Tasa:P0} de fallos, +{Lento} ms por envío",
+        nombre, cfg.Caido ? "CAÍDO" : "funcionando", cfg.TasaFallo, cfg.LatenciaExtraMs);
+    return Results.Ok(new { canal = nombre, cfg.Caido, cfg.TasaFallo, cfg.LatenciaExtraMs });
 });
 
 app.MapPost("/dlq/reprocesar", async (ReprocesadorDlq dlq, CancellationToken ct) =>

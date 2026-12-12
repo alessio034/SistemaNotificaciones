@@ -1,10 +1,13 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Amazon.SQS;
 using Amazon.SQS.Model;
 using EnviosService.Envios;
+using EnviosService.Observabilidad;
 using Grpc.Core;
 using Notificaciones.Auditoria;
 using Notificaciones.Comun.Mensajeria;
+using Notificaciones.Comun.Observabilidad;
 
 namespace EnviosService.Mensajeria;
 
@@ -19,6 +22,7 @@ public class ConsumidorEnvios(
     SimuladorCanales canales,
     ControlDuplicados duplicados,
     AuditoriaService.AuditoriaServiceClient auditoria,
+    MetricasEnvios metricas,
     ILogger<ConsumidorEnvios> log) : BackgroundService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -40,6 +44,7 @@ public class ConsumidorEnvios(
                     MaxNumberOfMessages = 10,
                     WaitTimeSeconds = 20,                                       // long polling
                     MessageSystemAttributeNames = ["ApproximateReceiveCount"],  // para contar los intentos
+                    MessageAttributeNames = ["All"],                            // Tarea 3: trae el traceparent
                 }, ct);
 
                 var mensajes = resp.Messages ?? [];
@@ -68,6 +73,13 @@ public class ConsumidorEnvios(
             log.LogError("Mensaje ilegible (intento {Intento}); no se borra y terminará en la DLQ: {Cuerpo}", intento, m.Body);
             return;
         }
+
+        // Tarea 3 · el span de «procesar» es hijo del que publicó el gateway: la notificación es UNA traza.
+        using var span = PropagacionTraza.IniciarConsumo("procesar notificación", m);
+        span?.SetTag("notificacion.id", s.NotificacionId);
+        span?.SetTag("notificacion.canal", s.Canal);
+        span?.SetTag("notificacion.tipo", s.Tipo);
+        span?.SetTag("notificacion.intento", intento);
 
         // Dos copias del mismo mensaje en el mismo lote: solo una sigue.
         if (!duplicados.Reservar(s.NotificacionId))
@@ -120,12 +132,17 @@ public class ConsumidorEnvios(
         {
             try
             {
-                await canales.EnviarAsync(s, intento, ct);
+                using (Telemetria.Actividades.StartActivity($"enviar por {s.Canal}"))
+                    await canales.EnviarAsync(s, intento, ct);
                 duplicados.MarcarEnviada(s.NotificacionId);
+                metricas.Intento(s.Canal, ok: true);
             }
             catch (CanalNoDisponibleException ex)
             {
                 bool ultimo = intento >= MaxRecepciones;
+                metricas.Intento(s.Canal, ok: false);
+                if (ultimo) metricas.Fallida(s.Canal);
+                Activity.Current?.SetStatus(ActivityStatusCode.Error, ex.Message);
                 log.LogError("{Id}: intento {Intento} de {Max} falló ({Motivo}). {Que}", s.NotificacionId, intento, MaxRecepciones, ex.Message,
                     ultimo ? "Era el último: SQS lo mueve a la DLQ." : "El mensaje NO se borra: vuelve a la cola en 5 s.");
                 await Auditar(s, EstadoNotificacion.FalloIntento, intento, ex.Message, ct);
@@ -142,6 +159,7 @@ public class ConsumidorEnvios(
             return;
         }
         duplicados.MarcarCompleta(s.NotificacionId);
+        metricas.Enviada(s);
         await Borrar(url, m, ct);
     }
 

@@ -1,5 +1,6 @@
 // UserService.gRPC · puerto 7002 (HTTP/2) · base UserDB (la misma de UserService REST)
 using Microsoft.EntityFrameworkCore;
+using Notificaciones.Comun.Observabilidad;
 using Serilog;
 using UserService.gRPC.Data;
 using UserService.gRPC.Services;
@@ -17,6 +18,9 @@ builder.Services.AddDbContext<UserDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("SqlServer")));
 
 builder.Services.AddSingleton<UserEventNotifier>();
+
+// Tarea 3: cada llamada gRPC que recibe este servicio es un span en Jaeger.
+builder.Services.AgregarTelemetria(builder.Configuration, "usuarios");
 
 builder.Services.AddGrpc(options => options.EnableDetailedErrors = true);
 builder.Services.AddGrpcReflection();

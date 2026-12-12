@@ -81,3 +81,8 @@ cd Infrastructure; docker compose up -d --build; cd ..
 ```
 
 Mientras corre, el tablero <http://localhost:5000/tablero.html> muestra las mismas métricas en vivo.
+
+## Después de la Tarea 3 (observabilidad)
+
+- Las mismas métricas se publican también en **CloudWatch** cada 10 s, con **P50, P95 y P99** por tipo y los dos SLO con sus alarmas predictivas. Ver la sección [Observabilidad del README](../README.md#observabilidad-tarea-3).
+- Una segunda mejora medida, esta vez en el gateway: caché de destinatarios y EN_COLA en paralelo bajaron la aceptación de P50/P95/P99 = 31,6 / 58,9 / 70,4 ms a **19,5 / 38,0 / 52,3 ms**. Ver [`COSTOS.md`](../COSTOS.md).

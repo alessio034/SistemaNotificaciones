@@ -1,9 +1,12 @@
+using Amazon.CloudWatch;
+using Amazon.CloudWatch.Model;
 using ApiGateway.BFF.Metricas;
 using ApiGateway.BFF.Modelos;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Notificaciones.Auditoria;
+using Notificaciones.Comun.Observabilidad;
 using Notificaciones.Comun.Resiliencia;
 
 namespace ApiGateway.BFF.Controllers;
@@ -18,7 +21,7 @@ public class MetricasController(MetricasProtocolo protocolo, MetricasNotificacio
     /// <summary>R7 · Notificaciones enviadas y fallidas, tasa de éxito por canal y latencia por tipo.</summary>
     /// <remarks>
     /// «envios» lo calcula Auditoría sobre todo lo registrado (o desde «desde»): la latencia va de que el gateway
-    /// aceptó la notificación a que el canal la envió, con promedio, P50 y P95 por tipo.
+    /// aceptó la notificación a que el canal la envió, con promedio, P50, P95 y P99 por tipo.
     /// «gateway» es lo que vio el gateway desde que arrancó: aceptadas, rechazadas y cuánto tarda en aceptar.
     /// </remarks>
     /// <param name="desde">Opcional, fecha ISO 8601 UTC: solo notificaciones creadas desde entonces.</param>
@@ -40,11 +43,53 @@ public class MetricasController(MetricasProtocolo protocolo, MetricasNotificacio
                 porCanal = m.PorCanal.Select(c => new { c.Canal, c.Enviadas, c.Fallidas, c.IntentosFallidos, c.TasaExito }),
                 latenciaPorTipo = m.PorTipo.Select(t => new
                 {
-                    t.Tipo, t.Enviadas, promedioMs = t.LatenciaPromedioMs, p50Ms = t.LatenciaP50Ms, p95Ms = t.LatenciaP95Ms, maxMs = t.LatenciaMaxMs,
+                    t.Tipo, t.Enviadas, promedioMs = t.LatenciaPromedioMs, p50Ms = t.LatenciaP50Ms, p95Ms = t.LatenciaP95Ms, p99Ms = t.LatenciaP99Ms, maxMs = t.LatenciaMaxMs,
                 }),
             },
             gateway = notificaciones.Resumen(),
         });
+    }
+
+    /// <summary>Tarea 3 · Los dos SLO: el último consumo de su presupuesto de error y el estado de su alarma predictiva.</summary>
+    /// <remarks>
+    /// Lo lee de CloudWatch (LocalStack): las métricas ConsumoPresupuestoEnvio y ConsumoPresupuestoLatencia que publica
+    /// EnviosService cada 10 s, y las alarmas Predictiva-SLO-* que crea la plantilla de CloudFormation.
+    /// Consumo 1 = el presupuesto dura justo los 30 días; 14,4 = se acaba en unos 2 días (umbral de la alarma).
+    /// </remarks>
+    [HttpGet("slo")]
+    public async Task<IActionResult> Slo([FromServices] IAmazonCloudWatch cloudWatch, CancellationToken ct)
+    {
+        var alarmas = (await cloudWatch.DescribeAlarmsAsync(new DescribeAlarmsRequest { AlarmNamePrefix = "Predictiva-SLO" }, ct))
+            .MetricAlarms ?? [];
+
+        async Task<double?> Ultimo(string metrica)
+        {
+            var r = await cloudWatch.GetMetricStatisticsAsync(new GetMetricStatisticsRequest
+            {
+                Namespace = MetricasCloudWatch.EspacioNombres, MetricName = metrica,
+                Dimensions = [new Dimension { Name = "Servicio", Value = "envios" }],
+                StartTime = DateTime.UtcNow.AddMinutes(-2), EndTime = DateTime.UtcNow.AddSeconds(5),
+                Period = 10, Statistics = ["Maximum"],
+            }, ct);
+            return r.Datapoints?.OrderByDescending(d => d.Timestamp).FirstOrDefault()?.Maximum;
+        }
+
+        var slos = new[]
+        {
+            new { nombre = "SLO 1 · envío", objetivo = "99 % de los intentos de envío de cada canal salen al primer intento", metrica = "ConsumoPresupuestoEnvio", alarma = "Predictiva-SLO-Envio" },
+            new { nombre = "SLO 2 · latencia", objetivo = "95 % de las notificaciones se envía en menos de 5 s", metrica = "ConsumoPresupuestoLatencia", alarma = "Predictiva-SLO-Latencia" },
+        };
+        var resultado = new List<object>();
+        foreach (var s in slos)
+        {
+            var a = alarmas.FirstOrDefault(x => x.AlarmName == s.alarma);
+            resultado.Add(new
+            {
+                s.nombre, s.objetivo, s.metrica, consumo = await Ultimo(s.metrica), umbral = a?.Threshold,
+                alarma = s.alarma, estado = a?.StateValue?.Value ?? "NO EXISTE", desde = a?.StateUpdatedTimestamp,
+            });
+        }
+        return Ok(resultado);
     }
 
     /// <summary>Los últimos eventos auditados, del más nuevo al más viejo (para el tablero).</summary>

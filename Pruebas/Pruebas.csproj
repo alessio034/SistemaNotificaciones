@@ -16,6 +16,7 @@
     <Compile Include="..\AuditoriaService.gRPC\Dominio\Transiciones.cs" Link="Enlazados\Transiciones.cs" />
     <Compile Include="..\EnviosService\Envios\ControlDuplicados.cs" Link="Enlazados\ControlDuplicados.cs" />
     <Compile Include="..\ApiGateway.BFF\Modelos\Dtos.cs" Link="Enlazados\Dtos.cs" />
+    <Compile Include="..\EnviosService\Observabilidad\MetricasEnvios.cs" Link="Enlazados\MetricasEnvios.cs" />
   </ItemGroup>
 
   <ItemGroup>

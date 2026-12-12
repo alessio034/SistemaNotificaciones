@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Código compartido por el gateway y el consumidor de envíos:
-       la resiliencia de las llamadas gRPC (R5) y el contrato del mensaje de la cola (R3). -->
+  <!-- Código compartido por los servicios:
+       · la resiliencia de las llamadas gRPC (R5) y el contrato del mensaje de la cola (R3);
+       · la observabilidad (Clase 6 · Tarea 3): trazas con OpenTelemetry, la traza que cruza la cola SQS
+         y las métricas propias en CloudWatch. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -11,7 +13,16 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="AWSSDK.CloudWatch" Version="4.0.107.6" />
+    <PackageReference Include="AWSSDK.SQS" Version="4.0.100.25" />
     <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="10.11.1" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
+    <!-- Fija versiones corregidas de dos dependencias transitivas (avisos NU1902 y NU1903) -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageReference Include="System.Formats.Cbor" Version="10.0.16" NoWarn="NU1510" />
   </ItemGroup>
 
 </Project>

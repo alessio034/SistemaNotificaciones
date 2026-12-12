@@ -1158,8 +1158,8 @@
       ]
     },
     {
-      "name": "5 · Métricas (R7)",
-      "description": "Enviadas, fallidas, éxito por canal, latencia por tipo y estado de los circuitos.",
+      "name": "5 · Métricas (R7) y observabilidad",
+      "description": "Enviadas, fallidas, éxito por canal, latencia por tipo (P50/P95/P99), SLO con sus alarmas y estado de los circuitos.",
       "item": [
         {
           "name": "Métricas de notificaciones",
@@ -1189,7 +1189,7 @@
                   "const m = pm.response.json();",
                   "pm.test(\"200 con enviadas y fallidas\", () => { pm.response.to.have.status(200); pm.expect(m.envios.enviadas).to.be.above(0); pm.expect(m.envios).to.have.property(\"fallidas\"); });",
                   "pm.test(\"tasa de éxito por canal (CORREO y SMS)\", () => pm.expect(m.envios.porCanal.map(c => c.canal)).to.include.members([\"CORREO\", \"SMS\"]));",
-                  "pm.test(\"latencia P95 por tipo\", () => { pm.expect(m.envios.latenciaPorTipo).to.not.be.empty; pm.expect(m.envios.latenciaPorTipo[0]).to.have.property(\"p95Ms\"); });"
+                  "pm.test(\"latencia P50, P95 y P99 por tipo\", () => { pm.expect(m.envios.latenciaPorTipo).to.not.be.empty; pm.expect(m.envios.latenciaPorTipo[0]).to.include.keys(\"p50Ms\", \"p95Ms\", \"p99Ms\"); });"
                 ]
               }
             }
@@ -1221,6 +1221,40 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"un circuito por servicio gRPC\", () => pm.expect(pm.response.json().map(c => c.servicio)).to.include.members([\"usuarios\", \"plantillas\", \"auditoria\"]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SLO y alarmas predictivas (Tarea 3)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/metricas/slo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "metricas",
+                "slo"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const slos = pm.response.json();",
+                  "pm.test(\"200 con los dos SLO\", () => { pm.response.to.have.status(200); pm.expect(slos).to.have.length(2); });",
+                  "pm.test(\"cada SLO trae su alarma creada por CloudFormation\", () => slos.forEach(x => pm.expect([\"OK\", \"ALARM\", \"INSUFFICIENT_DATA\"]).to.include(x.estado)));",
+                  "pm.test(\"umbral predictivo 14,4\", () => slos.forEach(x => pm.expect(x.umbral).to.eql(14.4)));"
                 ]
               }
             }

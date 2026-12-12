@@ -16,7 +16,7 @@ public record DatosNotificacion(Estado Estado, string Canal, string Tipo, double
 
 public record ResultadoCanal(string Canal, long Enviadas, long Fallidas, long IntentosFallidos, double TasaExito);
 
-public record ResultadoTipo(string Tipo, long Enviadas, double PromedioMs, double P50Ms, double P95Ms, double MaxMs);
+public record ResultadoTipo(string Tipo, long Enviadas, double PromedioMs, double P50Ms, double P95Ms, double MaxMs, double P99Ms);
 
 public record ResultadoMetricas(
     long Total, long Enviadas, long Fallidas, long Pendientes, long DuplicadosEvitados, double TasaExito,
@@ -56,7 +56,7 @@ public static class CalculadoraMetricas
             .Select(g =>
             {
                 var lat = g.Select(n => n.LatenciaMs!.Value).ToList();
-                return new ResultadoTipo(g.Key, lat.Count, Redondear(lat.Average()), Percentil(lat, 50), Percentil(lat, 95), Redondear(lat.Max()));
+                return new ResultadoTipo(g.Key, lat.Count, Redondear(lat.Average()), Percentil(lat, 50), Percentil(lat, 95), Redondear(lat.Max()), Percentil(lat, 99));
             }).ToList();
 
         return new ResultadoMetricas(

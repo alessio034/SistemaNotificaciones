@@ -1,0 +1,15 @@
+{
+  "etiqueta": "antes-2",
+  "fecha": "2026-12-12T11:03:37",
+  "solicitudes": 250,
+  "concurrencia": 10,
+  "aceptadas": 250,
+  "otras": 0,
+  "segundos": 2.03,
+  "porSegundo": 123.3,
+  "p50": 32.5,
+  "p95": 58.9,
+  "p99": 70.4,
+  "promedio": 35.4,
+  "max": 78.3
+}

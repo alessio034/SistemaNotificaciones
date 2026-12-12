@@ -1,0 +1,15 @@
+{
+  "etiqueta": "cache-1",
+  "fecha": "2026-12-12T11:04:14",
+  "solicitudes": 250,
+  "concurrencia": 10,
+  "aceptadas": 250,
+  "otras": 0,
+  "segundos": 1.92,
+  "porSegundo": 129.9,
+  "p50": 28.1,
+  "p95": 58.9,
+  "p99": 73.4,
+  "promedio": 32.0,
+  "max": 78.7
+}

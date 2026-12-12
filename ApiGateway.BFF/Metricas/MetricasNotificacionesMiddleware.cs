@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Notificaciones.Comun.Observabilidad;
 
 namespace ApiGateway.BFF.Metricas;
 
@@ -7,7 +8,7 @@ namespace ApiGateway.BFF.Metricas;
 /// llegan al controlador (400 de validación, 401 sin token, 429). Va antes de UseExceptionHandler para ver
 /// el código final también cuando un servicio interno falla (503).
 /// </summary>
-public class MetricasNotificacionesMiddleware(RequestDelegate siguiente, MetricasNotificaciones metricas)
+public class MetricasNotificacionesMiddleware(RequestDelegate siguiente, MetricasNotificaciones metricas, MetricasCloudWatch cloudWatch)
 {
     public const string Clave = "notificacion-aceptada";
 
@@ -27,10 +28,19 @@ public class MetricasNotificacionesMiddleware(RequestDelegate siguiente, Metrica
         }
         finally
         {
+            var ms = reloj.Elapsed.TotalMilliseconds;
             if (http.Response.StatusCode == StatusCodes.Status202Accepted && http.Items[Clave] is (string canal, string tipo))
-                metricas.Aceptada(canal, tipo, reloj.Elapsed.TotalMilliseconds);
+            {
+                metricas.Aceptada(canal, tipo, ms);
+                // Tarea 3 · también a CloudWatch: cuántas se aceptan y cuánto tarda aceptar (P50, P95, P99).
+                cloudWatch.Contar("NotificacionesAceptadas");
+                cloudWatch.RegistrarLatencia("LatenciaAceptacion", ms);
+            }
             else
+            {
                 metricas.Rechazada(http.Response.StatusCode);
+                cloudWatch.Contar("NotificacionesRechazadas");
+            }
         }
     }
 }

@@ -11,6 +11,7 @@ cd Infrastructure; docker compose up -d --build; cd ..
 Deje abiertas estas ventanas:
 1. **Swagger** en <http://localhost:5000/swagger>, con sesión de Admin iniciada (`admin@example.com` / `Admin2026!` → Authorize).
 2. **Tablero** en <http://localhost:5000/tablero.html>.
+2b. **Jaeger** en <http://localhost:16686> (servicio `gateway`, operación `POST api/v1/notificaciones`).
 3. **pwsh** con `docker logs -f sn-envios`.
 4. Otra **pwsh** en la carpeta del repositorio, para los comandos.
 5. **GitHub**, en la pestaña Actions del repositorio, con la última ejecución en verde.
@@ -27,6 +28,7 @@ Deje abiertas estas ventanas:
    Muestre el **202** con el id y el estado `EN_COLA`.
 2. En la ventana de logs: aparece `CORREO → user@example.com: «Su pedido 1001 salió»`.
 3. `GET /api/v1/notificaciones/{id}`: estado `ENVIADA`, historial `EN_COLA → ENVIADA` y la latencia.
+3b. En **Jaeger** → Find Traces → abra la más reciente: **una sola traza** que pasa por gateway, usuarios, plantillas, la cola, envios y auditoria (unos 20 spans). Diga: *«el traceparent viaja dentro del mensaje de SQS, por eso la traza no se parte en la cola»*.
 4. En 10 segundos: el mismo POST **sin token** da 401, y con `"canal": "FAX"` da 400.
 
 ## 1:30 – 2:30 · Un fallo que termina en la DLQ (R4)
@@ -58,8 +60,9 @@ docker stop sn-plantillas-grpc
 - GitHub → Actions → última ejecución de **ci**: `compilar-y-probar` en verde (abra el paso *Probar*: 32 pruebas) y `publicar-imagenes` en verde.
 - Pestaña **Packages** del perfil: las imágenes `notificaciones-gateway`, `-plantillas-grpc`, etc.
 
-## 4:15 – 4:45 · Métricas (R7)
-- Tablero: enviadas, fallidas, éxito por canal y P95 por tipo.
+## 4:15 – 4:45 · Métricas (R7) y alarmas
+- Tablero: enviadas, fallidas, éxito por canal, P50/P95/P99 por tipo y el panel de SLO.
+- Si quedó corriendo `.\Forzar-Alarma.ps1` antes de grabar, muestre `Predictiva-SLO-Envio` en **ALARM** en el tablero.
 - Una frase del reporte: *«Procesar cada lote en paralelo bajó el P95 de unos 25 s a menos de 4 s con 200 notificaciones.»*
 
 Cierre: el enlace al repositorio.

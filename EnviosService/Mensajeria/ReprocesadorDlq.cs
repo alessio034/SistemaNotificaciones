@@ -24,12 +24,13 @@ public class ReprocesadorDlq(IAmazonSQS sqs, IConfiguration config, ILogger<Repr
                 QueueUrl = urlDlq,
                 MaxNumberOfMessages = 10,
                 WaitTimeSeconds = 1,
+                MessageAttributeNames = ["All"],      // Tarea 3: conserva el traceparent al devolverlo a la cola
             }, ct);
             if (resp.Messages is null || resp.Messages.Count == 0) break;
 
             foreach (var m in resp.Messages)
             {
-                await sqs.SendMessageAsync(urlCola, m.Body, ct);
+                await sqs.SendMessageAsync(new SendMessageRequest { QueueUrl = urlCola, MessageBody = m.Body, MessageAttributes = m.MessageAttributes }, ct);
                 await sqs.DeleteMessageAsync(urlDlq, m.ReceiptHandle, ct);
                 devueltos++;
             }

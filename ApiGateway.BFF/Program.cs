@@ -9,6 +9,7 @@ using Amazon.SQS;
 using ApiGateway.BFF.Errores;
 using ApiGateway.BFF.Mensajeria;
 using ApiGateway.BFF.Metricas;
+using ApiGateway.BFF.Optimizacion;
 using ApiGateway.BFF.Salud;
 using ApiGateway.BFF.Seguridad;
 using ECommerceGRPC.Users;
@@ -18,6 +19,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Notificaciones.Auditoria;
+using Notificaciones.Comun.Observabilidad;
 using Notificaciones.Comun.Resiliencia;
 using Notificaciones.Plantillas;
 using Serilog;
@@ -68,6 +70,14 @@ builder.Services.AddSingleton<IAmazonSQS>(_ =>
         new BasicAWSCredentials("test", "test"),
         new AmazonSQSConfig { ServiceURL = config["AWS:ServiceURL"], AuthenticationRegion = config["AWS:Region"] }));
 builder.Services.AddSingleton<PublicadorEnvios>();
+
+// ── Tarea 3 · Observabilidad: trazas a Jaeger (OTLP) y métricas propias a CloudWatch (LocalStack) ──
+builder.Services.AgregarTelemetria(config, "gateway");
+builder.Services.AgregarMetricasCloudWatch(config);
+
+// Tarea 3 · optimización medida: caché corta de destinatarios (ver Optimizacion/CacheDestinatarios.cs).
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<CacheDestinatarios>();
 
 // ── R1 · JWT propio: el gateway emite el token y lo valida ────────────────
 builder.Services.AddSingleton<TokenService>();
@@ -149,6 +159,9 @@ salud.AddCheck("plantillas", new SaludServicioGrpc(config["GrpcServicios:Plantil
 salud.AddCheck("auditoria", new SaludServicioGrpc(config["GrpcServicios:Auditoria"]!), tags: ["ready"]);
 
 var app = builder.Build();
+
+// Los contadores declarados se publican también cuando valen 0 (un hueco en la gráfica no es un cero).
+app.Services.GetRequiredService<MetricasCloudWatch>().Declarar("NotificacionesAceptadas", "NotificacionesRechazadas");
 
 app.UseMiddleware<MetricasNotificacionesMiddleware>();   // R7: afuera de todo, ve el código final de cada POST
 app.UseExceptionHandler();

@@ -11,6 +11,7 @@ public class MetricasPruebas
         var valores = Enumerable.Range(1, 100).Select(v => (double)v);
         Assert.Equal(95, CalculadoraMetricas.Percentil(valores, 95));
         Assert.Equal(50, CalculadoraMetricas.Percentil(valores, 50));
+        Assert.Equal(99, CalculadoraMetricas.Percentil(valores, 99));
         Assert.Equal(100, CalculadoraMetricas.Percentil(valores, 100));
     }
 
@@ -54,6 +55,7 @@ public class MetricasPruebas
         Assert.Equal(3, tipo.Enviadas);
         Assert.Equal(200, tipo.PromedioMs);
         Assert.Equal(300, tipo.P95Ms);
+        Assert.Equal(300, tipo.P99Ms);
     }
 
     [Fact]

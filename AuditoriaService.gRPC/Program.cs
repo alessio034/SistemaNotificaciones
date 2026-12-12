@@ -2,6 +2,7 @@
 //   Registra cada evento de cada notificación, responde su estado y calcula las métricas de R7
 //   (Protos/auditoria.proto). Lo llaman el gateway (EN_COLA, consultas, métricas) y el consumidor (envíos).
 using AuditoriaService.gRPC.Data;
+using Notificaciones.Comun.Observabilidad;
 using AuditoriaService.gRPC.Services;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
@@ -17,6 +18,9 @@ builder.Host.UseSerilog();
 
 builder.Services.AddDbContext<AuditoriaDbContext>(o =>
     o.UseSqlServer(builder.Configuration.GetConnectionString("SqlServer"), sql => sql.EnableRetryOnFailure(3)));
+
+// Tarea 3: cada llamada gRPC que recibe este servicio es un span en Jaeger.
+builder.Services.AgregarTelemetria(builder.Configuration, "auditoria");
 
 builder.Services.AddGrpc(o => o.EnableDetailedErrors = true);
 builder.Services.AddGrpcReflection();

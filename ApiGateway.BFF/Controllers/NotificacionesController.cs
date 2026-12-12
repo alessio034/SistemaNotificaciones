@@ -1,6 +1,7 @@
 using ApiGateway.BFF.Mensajeria;
 using ApiGateway.BFF.Metricas;
 using ApiGateway.BFF.Modelos;
+using ApiGateway.BFF.Optimizacion;
 using ECommerceGRPC.Users;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
@@ -20,7 +21,8 @@ namespace ApiGateway.BFF.Controllers;
 [Route("api/v1/notificaciones")]
 [Authorize]
 public class NotificacionesController(
-    UserService.UserServiceClient usuarios,
+    CacheDestinatarios destinatarios,
+    IConfiguration config,
     PlantillasService.PlantillasServiceClient plantillas,
     AuditoriaService.AuditoriaServiceClient auditoria,
     PublicadorEnvios publicador,
@@ -61,8 +63,8 @@ public class NotificacionesController(
 
         var canal = Canales.Normalizar(dto.Canal)!;
 
-        // 1 · Usuarios: ¿existe y está activo? (NotFound → 404 en RpcExceptionHandler)
-        var usuario = await usuarios.GetUserAsync(new GetUserRequest { Id = dto.UsuarioId }, cancellationToken: ct);
+        // 1 · Usuarios: ¿existe y está activo? (NotFound → 404 en RpcExceptionHandler). Tarea 3: con caché corta.
+        var usuario = await destinatarios.ObtenerAsync(dto.UsuarioId, ct);
         if (!usuario.IsActive)
             return Problem(statusCode: 422, title: "El destinatario está desactivado.", detail: $"El usuario {usuario.Id} no recibe notificaciones.");
 
@@ -82,11 +84,25 @@ public class NotificacionesController(
         var destino = canal == Canales.Correo ? usuario.Email : Canales.TelefonoSimulado(usuario.Id);
         var id = IdsNotificacion.Crear(claveIdempotencia, User.FindFirst("sub")?.Value ?? "anonimo");
         var solicitud = Mapeos.ASolicitud(id, dto, canal, destino, texto);
-        await publicador.PublicarAsync(solicitud, ct);
-
         // 4 · Auditoría: EN_COLA. Si no responde, la notificación igual sale (el consumidor la audita al enviarla).
-        try { await auditoria.RegistrarEventoAsync(Mapeos.AEnCola(solicitud), cancellationToken: ct); }
-        catch (RpcException ex) { log.LogWarning("{Id}: no se registró EN_COLA ({Codigo}); el consumidor la auditará.", id, ex.StatusCode); }
+        // Tarea 3: EN_COLA no depende de la publicación, así que puede ir A LA VEZ (Optimizacion:AuditarEnParalelo).
+        async Task AuditarEnCola()
+        {
+            try { await auditoria.RegistrarEventoAsync(Mapeos.AEnCola(solicitud), cancellationToken: ct); }
+            catch (RpcException ex) { log.LogWarning("{Id}: no se registró EN_COLA ({Codigo}); el consumidor la auditará.", id, ex.StatusCode); }
+        }
+
+        if (config.GetValue("Optimizacion:AuditarEnParalelo", true))
+        {
+            var auditando = AuditarEnCola();
+            try { await publicador.PublicarAsync(solicitud, ct); }
+            finally { await auditando; }        // si la cola falla, igual se espera a Auditoría antes del 503
+        }
+        else
+        {
+            await publicador.PublicarAsync(solicitud, ct);
+            await AuditarEnCola();
+        }
 
         HttpContext.Items[MetricasNotificacionesMiddleware.Clave] = (solicitud.Canal, solicitud.Tipo);
         return AcceptedAtAction(nameof(Obtener), new { id }, Mapeos.AAceptada(solicitud));
