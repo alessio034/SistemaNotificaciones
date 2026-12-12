@@ -2,7 +2,16 @@
 
 El enunciado pide mostrar cuatro cosas: **una solicitud de punta a punta, un fallo que termina en la DLQ, el circuito abierto y el pipeline en verde**. Este guion las cubre en unos 4 min 30 s.
 
-## Antes de grabar
+## La forma fácil: `Demo-Video.ps1`
+
+```powershell
+.\Demo-Video.ps1              # con la alarma predictiva al final
+.\Demo-Video.ps1 -SinAlarma   # más corto
+```
+
+El script deja todo listo (sistema sano, sesión iniciada, pestañas abiertas) y recorre este mismo guion. En cada parte muestra en **amarillo** lo que puede decir, espera a que pulse **Enter** y dispara el caso: la notificación, la traza en Jaeger, el SMS caído que termina en la DLQ, la idempotencia, Plantillas apagado con el circuito abierto, el pipeline y la alarma. Usted solo graba (Win + Alt + R) y narra. Al terminar deja los canales y los servicios como estaban. Conviene correrlo una vez para ensayar antes de grabar.
+
+## Antes de grabar (si lo hace a mano)
 
 ```powershell
 cd Infrastructure; docker compose up -d --build; cd ..

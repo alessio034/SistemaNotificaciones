@@ -226,6 +226,7 @@ Cada cliente gRPC lleva su propia tubería de Polly: **reintento** (3 veces, bac
 | De punta a punta, R1–R5 y R7 | `.\Probar-Proyecto.ps1` (pwsh, con el sistema levantado; unos 2 min) | `Resultado: PASA 20/20` |
 | Colección de Postman | [`Postman/`](Postman) → Import → **Run collection**, o `npx newman run Postman/SistemaNotificaciones.postman_collection.json -e Postman/SistemaNotificaciones.postman_environment.json` | 27 solicitudes, 38 pruebas, 0 fallas (unos 45 s) |
 | Carga y métricas | `.\Carga-Notificaciones.ps1` | Ver [`docs/REPORTE_METRICAS.md`](docs/REPORTE_METRICAS.md) |
+| Recorrido guiado para el video | `.\Demo-Video.ps1` | Muestra qué decir en cada parte y dispara cada caso al pulsar Enter ([guion](docs/GUION_VIDEO.md)) |
 
 ### Para ver cada caso a mano
 
